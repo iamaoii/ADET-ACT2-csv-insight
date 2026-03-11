@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import OverviewCards from "@/components/OverviewCards";
 import DataTable from "@/components/DataTable";
 import StatsTable from "@/components/StatsTable";
-import HistogramChart from "@/components/HistogramChart";
+import LineChartViz from "@/components/LineChartViz";
 import BarChartViz from "@/components/BarChartViz";
-import ScatterChart from "@/components/ScatterChart";
-import InsightsPanel from "@/components/InsightsPanel";
+import SimpleInsights from "@/components/SimpleInsights";
 
 export type AnalysisData = {
   filename: string;
@@ -60,8 +59,6 @@ export type AnalysisData = {
   insights: string[];
 };
 
-const TABS = ["Overview", "Preview", "Statistics", "Charts", "Insights"] as const;
-
 function readStoredAnalysis(): AnalysisData | null {
   if (typeof window === "undefined") {
     return null;
@@ -82,7 +79,6 @@ function readStoredAnalysis(): AnalysisData | null {
 export default function DashboardPage() {
   const router = useRouter();
   const [data] = useState<AnalysisData | null>(readStoredAnalysis);
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]>("Overview");
 
   useEffect(() => {
     if (!data) {
@@ -103,8 +99,16 @@ export default function DashboardPage() {
 
   const numericCols = Object.keys(data.stats.numeric);
   const categoricalCols = Object.keys(data.stats.categorical);
-  const simpleNumericCols = numericCols.slice(0, 3);
-  const simpleCategoricalCols = categoricalCols.slice(0, 3);
+  const primaryNumericCol =
+    numericCols.find((column) => !/(^id$|_id$|id$|identifier|code|number)/i.test(column)) ??
+    numericCols[0];
+  const primaryCategoricalCol = categoricalCols[0];
+  const summaryType = numericCols.length > 0 ? "numeric" : "categorical";
+  const summaryStats = numericCols.length > 0 ? data.stats.numeric : data.stats.categorical;
+  const numericChartData = primaryNumericCol ? data.charts.histograms[primaryNumericCol] : undefined;
+  const categoricalChartData = primaryCategoricalCol
+    ? data.charts.bar_charts[primaryCategoricalCol]
+    : undefined;
 
   return (
     <div className="dashboard-shell">
@@ -119,142 +123,79 @@ export default function DashboardPage() {
           </button>
         </header>
 
-        <nav className="tab-strip" aria-label="Dashboard sections">
-          {TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`tab-btn ${activeTab === tab ? "active" : ""}`}
-            >
-              {tab}
-            </button>
-          ))}
-        </nav>
+        <section className="stack-lg">
+          <OverviewCards data={data} />
 
-        {activeTab === "Overview" && (
-          <section className="stack-lg">
-            <OverviewCards data={data} />
-            <article className="glass-card section-card">
-              <h2 className="section-title">Column types</h2>
-              <div className="column-chip-list">
-                {data.column_names.map((column) => (
-                  <span
-                    key={column}
-                    className={
-                      data.column_types[column] === "numeric"
-                        ? "badge-numeric"
-                        : "badge-categorical"
-                    }
-                  >
-                    {column}
-                  </span>
-                ))}
-              </div>
-            </article>
-          </section>
-        )}
-
-        {activeTab === "Preview" && (
           <article className="glass-card section-card">
             <h2 className="section-title">Data preview</h2>
             <p className="section-note">Showing the first 20 rows.</p>
             <DataTable preview={data.preview} columnTypes={data.column_types} />
           </article>
-        )}
 
-        {activeTab === "Statistics" && (
-          <section className="stack-lg">
-            {numericCols.length > 0 && (
-              <article className="glass-card section-card">
-                <h2 className="section-title">Numeric columns</h2>
-                <StatsTable stats={data.stats.numeric} type="numeric" />
-              </article>
-            )}
+          <article className="glass-card section-card">
+            <h2 className="section-title">Summary table</h2>
+            <p className="section-note">
+              {summaryType === "numeric"
+                ? "Numeric column statistics."
+                : "Categorical column statistics."}
+            </p>
+            <StatsTable stats={summaryStats} type={summaryType} />
+          </article>
 
-            {categoricalCols.length > 0 && (
-              <article className="glass-card section-card">
-                <h2 className="section-title">Categorical columns</h2>
-                <StatsTable stats={data.stats.categorical} type="categorical" />
-              </article>
-            )}
-          </section>
-        )}
-
-        {activeTab === "Charts" && (
-          <section className="stack-xl">
-            {simpleNumericCols.length > 0 && (
-              <article>
-                <h2 className="section-title">Numeric distributions</h2>
-                <p className="section-note">
-                  Quick view of how values are spread. Showing up to 3 numeric columns for clarity.
-                </p>
-                <div className="chart-grid">
-                  {simpleNumericCols.map((column) => (
-                    <div key={column} className="glass-card chart-card">
-                      <p className="chart-title">{column}</p>
-                      <HistogramChart data={data.charts.histograms[column]} label={column} />
-                    </div>
-                  ))}
-                </div>
-                {numericCols.length > simpleNumericCols.length && (
-                  <p className="section-note">
-                    {numericCols.length - simpleNumericCols.length} more numeric column(s) are available in
-                    the Statistics tab.
-                  </p>
-                )}
-              </article>
-            )}
-
-            {simpleCategoricalCols.length > 0 && (
-              <article>
-                <h2 className="section-title">Top categories</h2>
-                <p className="section-note">
-                  Most frequent labels by column. Showing up to 3 categorical columns.
-                </p>
-                <div className="chart-grid">
-                  {simpleCategoricalCols.map((column) => (
-                    <div key={column} className="glass-card chart-card">
-                      <p className="chart-title">{column}</p>
-                      <BarChartViz data={data.charts.bar_charts[column]} label={column} />
-                    </div>
-                  ))}
-                </div>
-                {categoricalCols.length > simpleCategoricalCols.length && (
-                  <p className="section-note">
-                    {categoricalCols.length - simpleCategoricalCols.length} more categorical column(s) are
-                    available in the Statistics tab.
-                  </p>
-                )}
-              </article>
-            )}
-
-            {data.charts.scatter.length > 0 && (
-              <article>
-                <h2 className="section-title">Relationship snapshot</h2>
-                <p className="section-note">
-                  A simple plot of the first two numeric columns to reveal broad trends.
-                </p>
+          <article>
+            <h2 className="section-title">Charts</h2>
+            <p className="section-note">Showing a line chart for numeric data and a bar chart for categories.</p>
+            <div className="chart-grid">
+              {primaryNumericCol && numericChartData && numericChartData.labels.length > 0 && (
                 <div className="glass-card chart-card">
-                  <p className="chart-title">
-                    {data.charts.scatter_cols[0]} vs {data.charts.scatter_cols[1]}
-                  </p>
-                  <ScatterChart
-                    data={data.charts.scatter}
-                    xLabel={data.charts.scatter_cols[0]}
-                    yLabel={data.charts.scatter_cols[1]}
+                  <div className="chart-header">
+                    <h3 className="chart-heading">
+                      Chart 1: Distribution of &quot;{primaryNumericCol}&quot; (numerical column)
+                    </h3>
+                    <p className="chart-desc">
+                      This chart shows how values are spread across the dataset to highlight common ranges
+                      and outliers.
+                    </p>
+                  </div>
+                  <LineChartViz
+                    data={numericChartData}
+                    label={primaryNumericCol}
                   />
                 </div>
-              </article>
+              )}
+              {primaryCategoricalCol &&
+                categoricalChartData &&
+                categoricalChartData.labels.length > 0 && (
+                <div className="glass-card chart-card">
+                  <div className="chart-header">
+                    <h3 className="chart-heading">
+                      Chart 2: Frequency of &quot;{primaryCategoricalCol}&quot; (categorical column)
+                    </h3>
+                    <p className="chart-desc">
+                      This chart shows which categories appear most often in the dataset.
+                    </p>
+                  </div>
+                  <BarChartViz
+                    data={categoricalChartData}
+                    label={primaryCategoricalCol}
+                  />
+                </div>
+              )}
+            </div>
+            {(!numericChartData || numericChartData.labels.length === 0) &&
+              (!categoricalChartData || categoricalChartData.labels.length === 0) && (
+              <p className="section-note">No chartable columns found.</p>
             )}
-          </section>
-        )}
-
-        {activeTab === "Insights" && (
-          <article className="glass-card section-card">
-            <h2 className="section-title">Detailed insight report</h2>
-            <InsightsPanel data={data} />
           </article>
-        )}
+
+          <article className="glass-card section-card">
+            <SimpleInsights
+              data={data}
+              primaryNumericCol={primaryNumericCol}
+              primaryCategoricalCol={primaryCategoricalCol}
+            />
+          </article>
+        </section>
       </div>
     </div>
   );
